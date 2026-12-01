@@ -712,7 +712,7 @@ class PkgConfig:
             Include directories, in pkg-config's order, with the ``-I``
             prefix stripped.
         """
-        return self._split_flags("--cflags-only-I", modules, "-I")
+        return self._cflags(modules)[0]
 
     def cflags_only_other(self, modules: Sequence[str]) -> list[str]:
         """Return the non-``-I`` compiler flags for `modules`.
@@ -726,8 +726,34 @@ class PkgConfig:
         -------
         flags : `list` [`str`]
             Compiler flags other than ``-I``, in pkg-config's order.
+            Options with a separate argument, such as ``-isystem DIR``,
+            are included here whichever implementation is run.
         """
-        return self._split_flags("--cflags-only-other", modules)
+        return self._cflags(modules)[1]
+
+    def _cflags(self, modules: Sequence[str]) -> tuple[list[str], list[str]]:
+        """Partition the ``--cflags`` output for `modules` into include
+        directories and other flags.
+
+        Implementations disagree on where options such as ``-isystem DIR``
+        belong: pkg-config 0.29 reports them in ``--cflags-only-I`` while
+        pkgconf reports them in ``--cflags-only-other``.  Only tokens that
+        start with ``-I`` are treated as include directories, so the result
+        does not depend on the implementation.  Tokens keep their
+        ``--cflags`` order within each list; pkg-config 0.29 emits every
+        flag it does not classify as an include before those it does, so
+        e.g. ``-DA`` may precede an earlier ``-isystem /a``.  A bare ``-I``
+        is dropped, as in `_split_flags`.
+        """
+        include_dirs: list[str] = []
+        other: list[str] = []
+        for token in self._split_flags("--cflags", modules):
+            if token.startswith("-I"):
+                if token[2:]:
+                    include_dirs.append(token[2:])
+            else:
+                other.append(token)
+        return include_dirs, other
 
     def libs_only_L(self, modules: Sequence[str]) -> list[str]:
         """Return the ``-L`` library directories for `modules`.

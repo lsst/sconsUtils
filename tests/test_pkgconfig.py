@@ -463,6 +463,21 @@ class FlagQueryTestCase(unittest.TestCase):
         self.assertEqual(self.pc.libs_only_L(["bare"]), ["/lib/bare"])
         self.assertEqual(self.pc.libs_only_l(["bare"]), ["bare"])
 
+    def test_isystem_is_not_an_include_dir(self):
+        # pkg-config 0.29 reports -isystem in --cflags-only-I and pkgconf in
+        # --cflags-only-other; either way it must not be read as -Isystem.
+        write_pc(
+            self.d,
+            "sys",
+            "Name: sys\nDescription: x\nVersion: 1.0\nRequires: leaf\n"
+            "Cflags: -DSYS -isystem /sys/a -I/inc/sys\nLibs:\n",
+        )
+        for executable in _pkg_config_executables():
+            with self.subTest(executable=executable):
+                pc = PkgConfig([self.d], conda_prefix="/opt/conda", executable=executable)
+                self.assertEqual(pc.cflags_only_I(["sys"]), ["/inc/sys", "/inc/leaf"])
+                self.assertEqual(pc.cflags_only_other(["sys"]), ["-DSYS", "-isystem", "/sys/a"])
+
     def test_empty_modules_returns_empty_without_invoking(self):
         self.assertEqual(self.pc.cflags_only_I([]), [])
         self.assertEqual(self.pc.cflags_only_other([]), [])
@@ -661,11 +676,13 @@ class ResolveTestCase(ResolveFixture, unittest.TestCase):
         self.assertIn("gone_tool", str(cm.exception))
 
     def test_options_with_separate_arguments_are_kept_together(self):
+        # -DA comes first because pkg-config 0.29 moves it ahead of every
+        # -isystem in --cflags, whereas pkgconf keeps the written order.
         write_pc(
             self.pcdir,
             "lsst_fw",
             "Name: lsst_fw\nDescription: x\nVersion: 1.0\nRequires: lsst_fwdep\n"
-            "Cflags: -isystem /a -DA\nLibs: -framework Accelerate -framework CoreFoundation\n",
+            "Cflags: -DA -isystem /a\nLibs: -framework Accelerate -framework CoreFoundation\n",
         )
         write_pc(
             self.pcdir,
@@ -674,7 +691,7 @@ class ResolveTestCase(ResolveFixture, unittest.TestCase):
             "Cflags: -isystem /b\nLibs: -framework Accelerate -Wl,-z,defs\n",
         )
         r = resolve("fw", self.pc, self.conda)
-        self.assertEqual(r.ccflags, [("-isystem", "/a"), "-DA", ("-isystem", "/b")])
+        self.assertEqual(r.ccflags, ["-DA", ("-isystem", "/a"), ("-isystem", "/b")])
         self.assertEqual(
             r.linkflags,
             [
@@ -686,7 +703,7 @@ class ResolveTestCase(ResolveFixture, unittest.TestCase):
         )
         env = make_cfg_env()
         apply_to_env(env, r)
-        self.assertEqual(env.subst("$CCFLAGS"), "-isystem /a -DA -isystem /b")
+        self.assertEqual(env.subst("$CCFLAGS"), "-DA -isystem /a -isystem /b")
         self.assertEqual(
             env.subst("$LINKFLAGS"), "-framework Accelerate -framework CoreFoundation -Wl,-z,defs"
         )
