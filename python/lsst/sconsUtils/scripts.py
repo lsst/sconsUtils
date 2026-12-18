@@ -27,7 +27,6 @@ import glob
 import os.path
 import re
 import shlex
-import shutil
 import warnings
 from stat import ST_MODE
 
@@ -545,47 +544,30 @@ class BasicSConscript:
         """Convenience function to replace standard doc/SConscript
         boilerplate.
 
-        With no arguments, this will generate a Doxygen config file and run
-        Doxygen with `lsst.sconsUtils.env.Doxygen`, using the projectName
-        and projectNumber from ``env["packageName"]`` and ``env["version"]``,
-        respectively.
-
-        This essentially just forwards all arguments (which should be passed as
-        keyword arguments) to `lsst.sconsUtils.env.Doxygen`.
+        Package builds don't run Doxygen any more, so this doesn't build
+        anything; it's kept so that existing ``doc/SConscript`` files still
+        work. The documentation of packages, including their C++ API
+        reference, is built with Sphinx by ``stack-docs`` (from sphinxutils),
+        which runs Doxygen on the ``doc/doxygen.conf.in`` files of all
+        packages.
 
         Parameters
         ----------
         config : `str`, optional
-            Configuration .in file to use.
+            Ignored.
         projectName : `str`, optional
-            Project name.
+            Ignored.
         projectNumber : `str`, optional
-            Project version number.
+            Ignored.
         kwargs
+            Ignored.
 
         Returns
         -------
-        result : ???
-            ???
+        result : `list`
+            An empty list: no targets are built.
         """
-        if not shutil.which("doxygen"):
-            state.log.warn("doxygen executable not found; skipping documentation build.")
-            return []
-        if projectName is None:
-            projectName = ".".join(["lsst"] + state.env["packageName"].split("_"))
-        if projectNumber is None:
-            projectNumber = state.env["version"]
-        result = state.env.Doxygen(
-            config,
-            projectName=projectName,
-            projectNumber=projectNumber,
-            includes=state.env.doxygen["includes"],
-            useTags=state.env.doxygen["tags"],
-            makeTag=(state.env["packageName"] + ".tag"),
-            **kwargs,
-        )
-        state.targets["doc"].extend(result)
-        return result
+        return []
 
     @staticmethod
     def tests(
