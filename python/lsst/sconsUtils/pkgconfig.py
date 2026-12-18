@@ -868,9 +868,6 @@ class ResolvedDependencies:
     """Library names without the ``-l`` prefix, keyed by category
     (``"main"``, ``"python"``, ``"test"``)."""
 
-    doxygen: dict[str, list[str]]
-    """Doxygen tag files (``"tags"``) and include files (``"includes"``)."""
-
     versions: dict[str, str]
     """Version of every module in the closure, keyed by module name with a
     leading `MODULE_PREFIX` stripped."""
@@ -1010,7 +1007,6 @@ def resolve(
     module_set = _dedup_preserve_order(module_set)
 
     modules = pkgconfig.closure(module_set)
-    lsst_modules = [m for m in modules if m.startswith(MODULE_PREFIX)]
     cpppath, xcpppath = _route_includes(pkgconfig, module_set, modules, conda_prefix)
 
     return ResolvedDependencies(
@@ -1025,10 +1021,6 @@ def resolve(
             "python": _library_union(pkgconfig, modules, "lsst_python_libs"),
             "test": _library_union(pkgconfig, modules, "lsst_test_libs"),
         },
-        doxygen={
-            "tags": _variable_values(pkgconfig, [m for m in lsst_modules if m != primary], "doxygen_tag"),
-            "includes": _variable_values(pkgconfig, lsst_modules, "doxygen_include"),
-        },
         versions={_strip_module_prefix(m): pkgconfig.modversion(m) for m in modules},
     )
 
@@ -1042,8 +1034,8 @@ def apply_to_env(env: Any, resolved: ResolvedDependencies) -> None:
         The environment to update.  Its ``CPPPATH``, ``XCPPPATH`` and
         ``LIBPATH`` have the resolved directories prepended, and its
         ``CCFLAGS`` and ``LINKFLAGS`` have the resolved flags appended,
-        skipping entries already present.  Its ``libs`` and ``doxygen``
-        attributes are replaced with copies of the resolved values.
+        skipping entries already present.  Its ``libs`` attribute is
+        replaced with a copy of the resolved value.
     resolved : `ResolvedDependencies`
         The resolved dependencies, as returned by `resolve`.
 
@@ -1056,7 +1048,6 @@ def apply_to_env(env: Any, resolved: ResolvedDependencies) -> None:
     env.PrependUnique(CPPPATH=resolved.cpppath, XCPPPATH=resolved.xcpppath, LIBPATH=resolved.libpath)
     env.AppendUnique(CCFLAGS=resolved.ccflags, LINKFLAGS=resolved.linkflags)
     env.libs = {k: list(v) for k, v in resolved.libs.items()}
-    env.doxygen = {k: list(v) for k, v in resolved.doxygen.items()}
 
 
 class PkgConfigDependencies:
@@ -1128,7 +1119,6 @@ class SyntheticConfiguration:
             "XCPPPATH": list(resolved.xcpppath),
             "LIBPATH": list(resolved.libpath),
         }
-        self.doxygen = {key: list(value) for key, value in resolved.doxygen.items()}
         self.provides = {"headers": (), "libs": tuple(resolved.libs["main"])}
         self._ccflags = list(resolved.ccflags)
         self._linkflags = list(resolved.linkflags)
@@ -1149,8 +1139,7 @@ class SyntheticConfiguration:
             The configuration modules of all dependencies; unused, because
             pkg-config has already flattened the closure.
         build : `bool`, optional
-            If True, this is the package currently being built, and its
-            Doxygen tag files are not added.
+            If True, this is the package currently being built; unused.
 
         Returns
         -------
@@ -1166,13 +1155,6 @@ class SyntheticConfiguration:
         conf.env.PrependUnique(**self.paths)
         conf.env.AppendUnique(CCFLAGS=self._ccflags, LINKFLAGS=self._linkflags)
         log.info(f"Configuring package '{self.name}'.")
-        # Synthesized closures overlap, so a shared dependency's files may
-        # already be there.
-        keys = ["includes"] if build else ["includes", "tags"]
-        for key in keys:
-            for path in self.doxygen[key]:
-                if path not in conf.env.doxygen[key]:
-                    conf.env.doxygen[key].append(path)
         for target, libs in self.libs.items():
             if target not in conf.env.libs:
                 conf.env.libs[target] = libs.copy()
@@ -1211,9 +1193,7 @@ def synthesize_cfg_module(name: str, pkgconfig: PkgConfig, conda_prefix: str) ->
             A `SyntheticConfiguration` covering the whole closure.  The
             package's ``lsst_build_requires`` are not included, because a
             dependency's build-only requirements are never applied to the
-            package consuming it.  Unlike in `resolve`, the package's own
-            ``doxygen_tag`` is included, ahead of those of the modules it
-            requires.
+            package consuming it.
         ``provided``
             The version of every other module in the closure, keyed by
             module name with a leading `MODULE_PREFIX` stripped (`dict`
@@ -1228,12 +1208,6 @@ def synthesize_cfg_module(name: str, pkgconfig: PkgConfig, conda_prefix: str) ->
         resolved for another reason; see `resolve`.
     """
     resolved = resolve(name, pkgconfig, conda_prefix, include_build_requires=False)
-    # resolve() leaves out the primary module's own tag file, which only the
-    # package being built must do; a dependency's tag file is wanted, as
-    # with a .cfg dependency that sets hasDoxygenTag.
-    tag = pkgconfig.variable(module_name(name), "doxygen_tag")
-    if tag is not None:
-        resolved.doxygen["tags"].insert(0, tag)
     provided = {other: version for other, version in resolved.versions.items() if other != name}
     return types.SimpleNamespace(
         dependencies={}, config=SyntheticConfiguration(name, resolved), provided=provided

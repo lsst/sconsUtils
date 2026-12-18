@@ -23,9 +23,6 @@ python/lsst_sconsUtils.egg-info/
 
 # docs
 doc/api
-doc/html
-doc/doxygen.conf
-doc/sconsUtils.tag
 
 # Pytest
 tests/.tests

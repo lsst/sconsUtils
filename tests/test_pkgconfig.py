@@ -622,11 +622,11 @@ class ResolveTestCase(ResolveFixture, unittest.TestCase):
         self.assertEqual(r.libs["test"], ["boost_unit_test_framework", "dep_test"])
         self.assertEqual(r.libs["python"], ["python_extra"])
 
-    def test_doxygen(self):
+    def test_doxygen_variables_ignored(self):
+        # Packages aren't built with Doxygen any more, so the doxygen_tag
+        # and doxygen_include variables of older .pc files are ignored.
         r = resolve("prim", self.pc, self.conda)
-        # The primary's own tag is excluded.
-        self.assertEqual(r.doxygen["tags"], [self.dep_tag])
-        self.assertEqual(r.doxygen["includes"], [self.prim_inc_file])
+        self.assertFalse(hasattr(r, "doxygen"))
 
     def test_missing_build_require_names_module(self):
         with self.assertRaises(PkgConfigError) as cm:
@@ -733,7 +733,6 @@ def make_cfg_env() -> SCons.Environment.Environment:
     env["XCPPPATH"] = []
     env["LIBPATH"] = []
     env.libs = {"main": [], "python": [], "test": []}
-    env.doxygen = {"tags": [], "includes": []}
     return env
 
 
@@ -763,10 +762,6 @@ class SynthesizeTestCase(ResolveFixture, unittest.TestCase):
                 "LIBPATH": [],
             },
         )
-        # Unlike resolve(), the package's own tag file is included.
-        self.assertEqual(
-            mod.config.doxygen, {"tags": [self.prim_tag, self.dep_tag], "includes": [self.prim_inc_file]}
-        )
         self.assertEqual(mod.config.provides, {"headers": (), "libs": ("prim", "dep")})
         # The rest of the closure, which PackageTree still lists.
         self.assertEqual(mod.provided, {"dep": "2.0", "eigen3": "3.4"})
@@ -782,26 +777,12 @@ class SynthesizeTestCase(ResolveFixture, unittest.TestCase):
             env["CPPPATH"], [os.path.realpath(self.prim_inc), os.path.realpath(self.dep_inc), "/already"]
         )
         self.assertEqual(env["XCPPPATH"], [os.path.realpath(os.path.join(self.conda, "include", "eigen3"))])
-        self.assertEqual(
-            env.doxygen, {"tags": [self.prim_tag, self.dep_tag], "includes": [self.prim_inc_file]}
-        )
         for target in env.libs:  # what PackageTree.configure does
             env.libs[target].reverse()
         self.assertEqual(env.libs["main"], ["prim", "dep"])
         self.assertEqual(env.libs["test"], ["boost_unit_test_framework", "dep_test"])
         # The configuration's own lists are left untouched.
         self.assertEqual(self.mod.config.libs["main"], ["dep", "prim"])
-
-    def test_configure_does_not_repeat_doxygen_files(self):
-        # Two synthesized closures sharing lsst_dep must not add its tag
-        # file twice.
-        env = make_cfg_env()
-        conf = types.SimpleNamespace(env=env)
-        self.assertTrue(self.mod.config.configure(conf, packages={}, build=False))
-        self.assertTrue(synthesize_cfg_module("dep", self.pc, self.conda).config.configure(conf, {}, False))
-        self.assertEqual(
-            env.doxygen, {"tags": [self.prim_tag, self.dep_tag], "includes": [self.prim_inc_file]}
-        )
 
     def test_configure_adds_new_target(self):
         env = make_cfg_env()
@@ -811,12 +792,6 @@ class SynthesizeTestCase(ResolveFixture, unittest.TestCase):
         self.assertEqual(env.libs["test"], ["dep_test", "boost_unit_test_framework"])
         # The environment gets its own copy of the library list.
         self.assertIsNot(env.libs["test"], self.mod.config.libs["test"])
-
-    def test_configure_build_adds_includes_not_tags(self):
-        env = make_cfg_env()
-        conf = types.SimpleNamespace(env=env)
-        self.assertTrue(self.mod.config.configure(conf, packages={}, build=True))
-        self.assertEqual(env.doxygen, {"tags": [], "includes": [self.prim_inc_file]})
 
     def test_configure_appends_flags(self):
         write_pc(
@@ -1178,7 +1153,6 @@ def make_resolved() -> ResolvedDependencies:
         libpath=["/l"],
         linkflags=["-Wl,-z"],
         libs={"main": ["m"], "python": [], "test": ["t"]},
-        doxygen={"tags": [], "includes": []},
         versions={"m": "1"},
     )
 
@@ -1199,7 +1173,6 @@ class ApplyToEnvTestCase(unittest.TestCase):
         self.assertEqual(env["CCFLAGS"], ["-DX"])
         self.assertEqual(env["LINKFLAGS"], ["-Wl,-z"])
         self.assertEqual(env.libs, {"main": ["m"], "python": [], "test": ["t"]})
-        self.assertEqual(env.doxygen, {"tags": [], "includes": []})
         # The environment gets its own copies of the library lists.
         env.libs["main"].append("extra")
         self.assertEqual(resolved.libs["main"], ["m"])

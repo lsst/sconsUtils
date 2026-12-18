@@ -69,7 +69,7 @@ A header-only package has ``Libs:`` with only ``-L${libdir}``, or omits the fiel
 Custom variables
 ================
 
-Five custom variables are recognized, all optional.
+Three custom variables are recognized, all optional.
 
 ``lsst_build_requires``
    Space-separated modules needed only to build this package, not to link against it.
@@ -79,10 +79,6 @@ Five custom variables are recognized, all optional.
    ``-l`` flags linked only into Python extension modules.
 ``lsst_test_libs``
    ``-l`` flags linked only into C++ test programs.
-``doxygen_tag``
-   Path of the Doxygen tag file this package produces, normally ``${prefix}/doc/<name>.tag``.
-``doxygen_include``
-   Path of the Doxygen include file this package provides, normally ``${prefix}/doc/<name>.inc``.
 
 Generation
 ==========
